@@ -5,6 +5,7 @@ import { fmt, formatDate, escapeHtml } from "../format.js";
 import { addPesos } from "../money.js";
 import { activeWallets, getWallet } from "../wallets.js";
 import { openForm } from "./sheet.js";
+import { wireSwipeDelete } from "../swipe.js";
 import { openExpenseCategoriesSheet } from "./expenseCategoriesSheet.js";
 import { sortList } from "../sorting.js";
 import { renderSortButton } from "./sortControl.js";
@@ -198,6 +199,7 @@ export function attachExpenseEvents() {
 }
 
 function wireRows() {
+  wireSwipeDelete(document.getElementById("expenseListWrap") || document);
   document.querySelectorAll("#expenseListWrap [data-edit]").forEach((row) => {
     row.onclick = () => {
       const tx = DATA.transactions.find((t) => t.id === row.dataset.edit);

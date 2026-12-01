@@ -10,7 +10,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "vitest run",
+    "test": "node --test",
     "test:watch": "vitest",
     "db:new": "npx supabase migration new",
     "db:pull": "npx supabase db pull",

@@ -67,6 +67,7 @@ import { wireAvatarFallbacks } from "./avatar.js";
 import { initDeleteAccountSheet } from "./components/deleteAccountSheet.js";
 import { initSheet, openForm } from "./components/sheet.js";
 import { attachQuickAddEvents } from "./components/quickAddBar.js";
+import { initSwipeDelete, wireSwipeDelete } from "./swipe.js";
 import {
   initBillSheets,
   openBillForm,
@@ -319,6 +320,7 @@ function attachEvents() {
   attachProfilePageEvents();
   attachQuickAddEvents();
   attachWalletsEvents();
+  wireSwipeDelete(); // swipe a row left to delete (expenses and income)
   wireAvatarFallbacks(); // drop a photo that fails to load, showing the initial instead
 
   document.querySelectorAll("[data-edit]").forEach((row) => {
@@ -475,6 +477,7 @@ async function unlockApp({ boot = false } = {}) {
   initBudgetsSheet(render); // custom budget category sheets need a re-render too
   initAppLockSheet(render);
   initSearchSheet(render);
+  initSwipeDelete(render);
   initEditProfileSheet(render);
   initShareIntakeSheet(render);
   initHouseholdSheet(onHouseholdChanged);
