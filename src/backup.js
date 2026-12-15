@@ -203,8 +203,8 @@ export function backupHasUnownedItems(backup) {
 }
 
 // ORDER MATTERS. In cloud mode the server restore runs FIRST, as one atomic
-// database transaction (restore_my_data in supabase/phase1_restore_and_delete.sql):
-// either everything in the (scoped) payload replaces this account's rows, or
+// database transaction (restore_my_data in supabase/migrations): either
+// everything in the (scoped) payload replaces this account's rows, or
 // nothing changes at all. Only after it succeeds is the in-memory copy and
 // the on-device cache replaced — so a failure at any point leaves both the
 // cloud AND what's on screen exactly as they were.
@@ -269,7 +269,12 @@ function buildRestorePayload(d) {
     goal_id: tx.goalId || null,
     loan_id: tx.loanId || null,
     loan_kind: tx.loanKind || null,
+    // These two were missing: a restore wiped every wallet assignment (so
+    // balances shifted) and turned wallet transfers into ordinary income and
+    // expenses. transfer_id needs migration 20261215000000; installment_id keeps
+    // plan payments linked.
     wallet_id: tx.walletId || null,
+    transfer_id: tx.transferId || null,
     installment_id: tx.installmentId || null,
     tags: tx.tags && tx.tags.length ? tx.tags : null,
   }));
@@ -347,7 +352,7 @@ function buildRestorePayload(d) {
     monthly_amount: p.monthlyAmount,
     total_months: p.totalMonths,
     remaining_months: p.remainingMonths,
-    due_rule: p.dueRule || "last",
+    due_rule: p.dueRule,
     active: p.active !== false,
   }));
 

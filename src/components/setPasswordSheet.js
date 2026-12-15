@@ -2,8 +2,13 @@ import { openModal, closeModal } from "./modal.js";
 import { updateUserPassword } from "../auth.js";
 import { requirePasswordConfirmation } from "./reauthSheet.js";
 
+// Same minimum as the signup and reset-password screens (authPage.js). This
+// sheet used to accept 6 characters, so someone could "change" to a password
+// the signup form would have refused.
+const MIN_PASSWORD = 8;
+
 // context: 'auto' (shown automatically right after a magic-link signup) or
-// 'manual' (opened deliberately from Profile → Change password).
+// 'manual' (opened deliberately from Settings → Password).
 export function openSetPasswordSheet({ context = "auto" } = {}) {
   if (context === "manual") {
     // The auto flow skips this gate on purpose — signing up via magic link
@@ -35,7 +40,7 @@ function render(message, context) {
     }</p>
     <div class="field">
       <label>Password</label>
-      <input id="newPassword" type="password" placeholder="At least 6 characters" autocomplete="new-password"/>
+      <input id="newPassword" type="password" placeholder="At least ${MIN_PASSWORD} characters" autocomplete="new-password"/>
     </div>
     <div class="field">
       <label>Confirm password</label>
@@ -55,8 +60,11 @@ function render(message, context) {
   document.getElementById("setPasswordBtn").onclick = async () => {
     const password = document.getElementById("newPassword").value;
     const confirm = document.getElementById("confirmPassword").value;
-    if (password.length < 6) {
-      render("Password needs to be at least 6 characters.", context);
+    if (password.length < MIN_PASSWORD) {
+      render(
+        `Password needs to be at least ${MIN_PASSWORD} characters.`,
+        context,
+      );
       return;
     }
     if (password !== confirm) {

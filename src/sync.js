@@ -40,6 +40,33 @@ function check(result) {
   return result;
 }
 
+// PostgREST returns at most "Max Rows" rows per request (Supabase default:
+// 1000, Settings → API). A plain `select *` therefore silently dropped every
+// row past the first 1000 — older transactions vanished, and anything summed
+// across all time (wallet balances, goal progress, utang) came out wrong with
+// no error. This pulls every page instead.
+//
+// PAGE must be <= your project's Max Rows setting, or pages would overlap
+// the cap and rows would be skipped. 1000 matches the default.
+const PAGE = 1000;
+
+async function fetchAll(build, orderBy) {
+  const rows = [];
+  for (let from = 0; ; from += PAGE) {
+    // A stable order is required: without it, rows can repeat or go missing
+    // between pages while the table is being written to.
+    let q = build();
+    orderBy.forEach((col) => {
+      q = q.order(col);
+    });
+    const { data } = check(await q.range(from, from + PAGE - 1));
+    const batch = data || [];
+    rows.push(...batch);
+    if (batch.length < PAGE) break;
+  }
+  return rows;
+}
+
 // HOUSEHOLD OWNERSHIP
 // Shared tables are keyed by (user_id, id): the row belongs to whoever
 // CREATED it, even when the whole household can see and edit it. Loaded
@@ -180,46 +207,59 @@ export async function cloudLoadAll() {
   if (!supabase || !user) return null;
   const householdId = getActiveHouseholdId();
 
+  // Every table is read page by page (see fetchAll) — never a bare select.
   const [
-    salaryRes,
-    txRes,
-    budgetRes,
-    recurringRes,
-    billsRes,
-    goalsRes,
-    loansRes,
-    walletsRes,
-    installmentsRes,
+    salaryRows,
+    txRows,
+    budgetRows,
+    recurringRows,
+    billRows,
+    goalRows,
+    loanRows,
+    walletRows,
+    installmentRows,
   ] = await Promise.all([
-    supabase.from("kwenta_salary").select("*").eq("user_id", user.id),
-    scoped("kwenta_transactions", user, householdId),
-    scoped("kwenta_budgets", user, householdId),
-    scoped("kwenta_recurring", user, householdId),
-    scoped("kwenta_bills", user, householdId),
-    scoped("kwenta_goals", user, householdId),
-    scoped("kwenta_loans", user, householdId),
-    scopedWallets(user, householdId),
-    scoped("kwenta_installments", user, householdId),
+    fetchAll(
+      () => supabase.from("kwenta_salary").select("*").eq("user_id", user.id),
+      ["month_key"],
+    ),
+    fetchAll(
+      () => scoped("kwenta_transactions", user, householdId),
+      ["user_id", "id"],
+    ),
+    fetchAll(
+      () => scoped("kwenta_budgets", user, householdId),
+      ["user_id", "category"],
+    ),
+    fetchAll(
+      () => scoped("kwenta_recurring", user, householdId),
+      ["user_id", "id"],
+    ),
+    fetchAll(
+      () => scoped("kwenta_bills", user, householdId),
+      ["user_id", "id"],
+    ),
+    fetchAll(
+      () => scoped("kwenta_goals", user, householdId),
+      ["user_id", "id"],
+    ),
+    fetchAll(
+      () => scoped("kwenta_loans", user, householdId),
+      ["user_id", "id"],
+    ),
+    fetchAll(() => scopedWallets(user, householdId), ["user_id", "id"]),
+    fetchAll(
+      () => scoped("kwenta_installments", user, householdId),
+      ["user_id", "id"],
+    ),
   ]);
 
-  [
-    salaryRes,
-    txRes,
-    budgetRes,
-    recurringRes,
-    billsRes,
-    goalsRes,
-    loansRes,
-    walletsRes,
-    installmentsRes,
-  ].forEach(check);
-
   const salary = {};
-  (salaryRes.data || []).forEach((r) => {
+  salaryRows.forEach((r) => {
     salary[r.month_key] = Number(r.amount);
   });
 
-  const transactions = (txRes.data || []).map((r) => ({
+  const transactions = txRows.map((r) => ({
     id: r.id,
     userId: r.user_id,
     type: r.type,
@@ -233,16 +273,19 @@ export async function cloudLoadAll() {
     loanId: r.loan_id || undefined,
     loanKind: r.loan_kind || undefined,
     walletId: r.wallet_id || undefined,
+    // Links the two legs of a wallet transfer. Without it the legs came back
+    // as ordinary income/expense after a reload.
+    transferId: r.transfer_id || undefined,
     installmentId: r.installment_id || undefined,
     tags: r.tags && r.tags.length ? r.tags : undefined,
   }));
 
   const budgets = {};
-  (budgetRes.data || []).forEach((r) => {
+  budgetRows.forEach((r) => {
     budgets[r.category] = Number(r.amount);
   });
 
-  const recurring = (recurringRes.data || []).map((r) => ({
+  const recurring = recurringRows.map((r) => ({
     id: r.id,
     userId: r.user_id,
     type: r.type,
@@ -255,7 +298,7 @@ export async function cloudLoadAll() {
     active: r.active,
   }));
 
-  const bills = (billsRes.data || []).map((r) => ({
+  const bills = billRows.map((r) => ({
     id: r.id,
     userId: r.user_id,
     name: r.name,
@@ -267,7 +310,7 @@ export async function cloudLoadAll() {
     active: r.active,
   }));
 
-  const goals = (goalsRes.data || []).map((r) => ({
+  const goals = goalRows.map((r) => ({
     id: r.id,
     userId: r.user_id,
     name: r.name,
@@ -276,7 +319,7 @@ export async function cloudLoadAll() {
     active: r.active,
   }));
 
-  const loans = (loansRes.data || []).map((r) => ({
+  const loans = loanRows.map((r) => ({
     id: r.id,
     userId: r.user_id,
     person: r.person,
@@ -287,7 +330,7 @@ export async function cloudLoadAll() {
     active: r.active,
   }));
 
-  const wallets = (walletsRes.data || []).map((r) => ({
+  const wallets = walletRows.map((r) => ({
     id: r.id,
     userId: r.user_id,
     name: r.name,
@@ -299,7 +342,7 @@ export async function cloudLoadAll() {
     shared: !!r.household_id,
   }));
 
-  const installments = (installmentsRes.data || []).map((r) => ({
+  const installments = installmentRows.map((r) => ({
     id: r.id,
     userId: r.user_id,
     name: r.name,
@@ -307,7 +350,7 @@ export async function cloudLoadAll() {
     monthlyAmount: Number(r.monthly_amount),
     totalMonths: r.total_months,
     remainingMonths: r.remaining_months,
-    dueRule: r.due_rule || "last",
+    dueRule: r.due_rule,
     active: r.active,
   }));
 
@@ -358,7 +401,8 @@ export async function cloudUpsertTransaction(tx) {
     loan_id: tx.loanId || null,
     loan_kind: tx.loanKind || null,
     wallet_id: tx.walletId || null,
-    installment_id: tx.installmentId || null,
+    transfer_id: tx.transferId || null, // migration 20261215000000
+    installment_id: tx.installmentId || null, // migration 20261113000000
     tags: tx.tags && tx.tags.length ? tx.tags : null,
   });
 }
@@ -486,7 +530,7 @@ export async function cloudDeleteWallet(id) {
   await deleteRow("kwenta_wallets", { id });
 }
 
-// ── Installments (SPayLater and similar) ──────────────────────────────
+// ── Installments (SPayLater and similar) ───────────────────────────────
 export async function cloudUpsertInstallment(plan) {
   const user = getCurrentUser();
   if (!supabase || !user) return;
@@ -500,7 +544,7 @@ export async function cloudUpsertInstallment(plan) {
     total_months: plan.totalMonths,
     remaining_months: plan.remainingMonths,
     due_rule: plan.dueRule,
-    active: plan.active !== false,
+    active: plan.active,
   });
 }
 
